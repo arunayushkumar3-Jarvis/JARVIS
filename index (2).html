@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#000812">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Jarvis">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon.svg">
+<title>Jarvis</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#000812;color:#7fe9ff;font-family:system-ui,sans-serif;overflow:hidden}
+body{display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:env(safe-area-inset-top) 16px env(safe-area-inset-bottom)}
+header{width:100%;display:flex;justify-content:space-between;align-items:center;padding:14px 4px;letter-spacing:6px;font-weight:600;font-size:14px;opacity:.85}
+#gear{background:none;border:1px solid #1d5a6b;color:#7fe9ff;border-radius:10px;padding:6px 10px;font-size:16px}
+main{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px;width:100%}
+#orb{width:200px;height:200px;border-radius:50%;position:relative;cursor:pointer;
+ background:radial-gradient(circle at 50% 50%,#bff6ff 0 8%,#2ad4ff 9% 22%,transparent 23%),
+ radial-gradient(circle,#032a3a 0 60%,#021722 61%);
+ box-shadow:0 0 40px #0ab8e6aa,inset 0 0 40px #0ab8e655;transition:.3s}
+#orb::before,#orb::after{content:"";position:absolute;inset:-14px;border-radius:50%;border:2px solid #2ad4ff55;border-top-color:#2ad4ff;animation:spin 4s linear infinite}
+#orb::after{inset:-30px;border-width:1px;animation-duration:7s;animation-direction:reverse}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.08)}}
+#orb.idle{filter:grayscale(.8) brightness(.6)}
+#orb.wait{animation:pulse 3s ease-in-out infinite}
+#orb.listen{box-shadow:0 0 70px #3dff9fcc,inset 0 0 40px #3dff9f66;animation:pulse 1s ease-in-out infinite}
+#orb.speak{box-shadow:0 0 80px #ffd23fcc,inset 0 0 40px #ffd23f66;animation:pulse .5s ease-in-out infinite}
+#status{font-size:15px;letter-spacing:2px;text-transform:uppercase;opacity:.9;text-align:center;min-height:20px}
+#text{max-width:92%;text-align:center;font-size:17px;line-height:1.5;color:#d9f9ff;min-height:80px;max-height:30vh;overflow:auto}
+#you{opacity:.55;font-size:14px;margin-bottom:6px}
+footer{font-size:12px;opacity:.5;padding:10px;text-align:center}
+#panel{position:fixed;inset:0;background:#000812f2;display:none;flex-direction:column;gap:12px;padding:24px;overflow:auto;z-index:5}
+#panel.show{display:flex}
+#panel label{font-size:13px;opacity:.8}
+#panel input,#panel select{width:100%;padding:12px;border-radius:10px;border:1px solid #1d5a6b;background:#021722;color:#d9f9ff;font-size:15px}
+#panel button{padding:12px;border-radius:10px;border:1px solid #2ad4ff;background:#06374a;color:#d9f9ff;font-size:15px}
+#panel a{color:#2ad4ff}
+</style>
+</head>
+<body>
+<header><span>J.A.R.V.I.S</span><button id="gear">⚙</button></header>
+<main>
+  <div id="orb" class="idle"></div>
+  <div id="status">Tap karke Jarvis ko jagao</div>
+  <div id="text"><div id="you"></div><div id="reply"></div></div>
+</main>
+<footer>Bolo: "Jarvis" ... phir apna kaam</footer>
+
+<div id="panel">
+  <h3>Settings</h3>
+  <label>Aapka naam (Jarvis isse bulayega)</label>
+  <input id="uname" value="Ayush sir">
+  <label>Gemini API Key (free: <a href="https://aistudio.google.com/apikey" target="_blank">aistudio.google.com/apikey</a>)</label>
+  <input id="key" placeholder="AIza...">
+  <label>Gemini model</label>
+  <input id="model" value="gemini-2.5-flash">
+  <label>Jarvis aapka naam kaise bolega (Devanagari mein likho to uchcharan saaf hoga)</label>
+  <input id="sname" value="आयुष सर">
+  <label>Awaaz ka type</label>
+  <select id="vmode">
+    <option value="gemini">Gemini awaaz (sabse achchi, API key chahiye)</option>
+    <option value="phone">Phone ki awaaz</option>
+  </select>
+  <label>Gemini awaaz (mard ki awaaz)</label>
+  <select id="gvoice">
+    <option>Charon</option><option>Orus</option><option>Algenib</option>
+    <option>Alnilam</option><option>Fenrir</option><option>Puck</option>
+  </select>
+  <label>Gemini awaaz model</label>
+  <input id="ttsmodel" value="gemini-2.5-flash-preview-tts">
+  <label>Phone ki awaaz (sirf "Phone ki awaaz" mein kaam karti hai)</label>
+  <select id="pvoice"></select>
+  <label>Gehrai (pitch): kam = bhaari awaaz</label>
+  <input id="pitch" type="range" min="0.4" max="1.2" step="0.05">
+  <label>Raftaar (speed)</label>
+  <input id="rate" type="range" min="0.7" max="1.3" step="0.05">
+  <button id="save">Save</button>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const orb=$('orb'),statusEl=$('status'),youEl=$('you'),replyEl=$('reply');
+const store={get:(k,d)=>{try{return localStorage.getItem(k)||d}catch(e){return d}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
+let NAME=store.get('name','Ayush sir'),KEY=store.get('key',''),MODEL=store.get('model','gemini-2.5-flash');
+let SNAME=store.get('sname','आयुष सर'),VMODE=store.get('vmode','gemini'),GVOICE=store.get('gvoice','Charon'),
+ TTSMODEL=store.get('ttsmodel','gemini-2.5-flash-preview-tts'),PVOICE=store.get('pvoice',''),
+ PITCH=parseFloat(store.get('pitch','0.8')),RATE=parseFloat(store.get('rate','0.95'));
+$('uname').value=NAME;$('key').value=KEY;$('model').value=MODEL;
+$('sname').value=SNAME;$('vmode').value=VMODE;$('gvoice').value=GVOICE;$('ttsmodel').value=TTSMODEL;
+$('pitch').value=PITCH;$('rate').value=RATE;
+function fillVoices(){
+ const sel=$('pvoice');
+ sel.innerHTML='<option value="">Auto (Indian awaaz)</option>'+speechSynthesis.getVoices().map(v=>'<option value="'+v.name+'">'+v.name+' ('+v.lang+')</option>').join('');
+ sel.value=PVOICE;
+}
+$('gear').onclick=()=>$('panel').classList.toggle('show');
+$('save').onclick=()=>{
+ NAME=$('uname').value.trim()||'Ayush sir';KEY=$('key').value.trim();MODEL=$('model').value.trim()||'gemini-2.5-flash';
+ SNAME=$('sname').value.trim()||NAME;VMODE=$('vmode').value;GVOICE=$('gvoice').value;
+ TTSMODEL=$('ttsmodel').value.trim()||'gemini-2.5-flash-preview-tts';PVOICE=$('pvoice').value;
+ PITCH=parseFloat($('pitch').value);RATE=parseFloat($('rate').value);
+ store.set('name',NAME);store.set('key',KEY);store.set('model',MODEL);store.set('sname',SNAME);store.set('vmode',VMODE);
+ store.set('gvoice',GVOICE);store.set('ttsmodel',TTSMODEL);store.set('pvoice',PVOICE);store.set('pitch',PITCH);store.set('rate',RATE);
+ $('panel').classList.remove('show');
+ say('Settings save ho gayi, '+NAME+'. Main Jarvis hu, aapki seva mein hazir.');
+};
+
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+let rec,active=false,mode='wake',speaking=false,cmdTimer,history=[];
+
+function setState(cls,txt){orb.className=cls;statusEl.textContent=txt}
+
+/* ---------- Bolna (TTS) ---------- */
+function pickVoice(){const v=speechSynthesis.getVoices();
+ if(PVOICE){const m=v.find(x=>x.name===PVOICE);if(m)return m}
+ return v.find(x=>/en[-_]IN/i.test(x.lang)&&/male|ravi|hemant|prabhat/i.test(x.name)&&!/female/i.test(x.name))
+  ||v.find(x=>/en[-_]IN/i.test(x.lang))||v.find(x=>/hi[-_]IN/i.test(x.lang))||v.find(x=>/^en/i.test(x.lang))||null}
+
+let audioCtx=null,curSrc=null;
+function phoneSpeak(s,done){
+ const u=new SpeechSynthesisUtterance(s);const v=pickVoice();if(v){u.voice=v;u.lang=v.lang}else u.lang='hi-IN';
+ u.rate=RATE;u.pitch=PITCH;u.onend=u.onerror=done;speechSynthesis.speak(u);
+}
+/* Gemini TTS: saaf, gehri mard ki awaaz */
+async function geminiSpeak(text){
+ try{
+  const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+TTSMODEL+':generateContent?key='+KEY,{
+   method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({
+    contents:[{parts:[{text:'Say in a deep, calm, confident, clear male voice like Jarvis from Iron Man, speaking natural Hindi/Hinglish with very clear pronunciation, at a steady unhurried pace: '+text}]}],
+    generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:GVOICE}}}}})});
+  const j=await r.json();
+  const b64=j.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+  if(!b64)return false;
+  const bin=atob(b64),n=bin.length>>1,f=new Float32Array(n);
+  for(let i=0;i<n;i++){let v=bin.charCodeAt(2*i)|(bin.charCodeAt(2*i+1)<<8);if(v>=32768)v-=65536;f[i]=v/32768}
+  audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();
+  await audioCtx.resume();
+  const buf=audioCtx.createBuffer(1,n,24000);buf.copyToChannel(f,0);
+  return await new Promise(res=>{
+   const src=audioCtx.createBufferSource();src.buffer=buf;src.connect(audioCtx.destination);curSrc=src;
+   const t=setTimeout(()=>res(true),(n/24000)*1000+1500);
+   src.onended=()=>{clearTimeout(t);res(true)};src.start();
+  });
+ }catch(e){return false}
+}
+function say(t,after){
+ replyEl.textContent=t;speechSynthesis.cancel();try{curSrc&&curSrc.stop()}catch(e){}
+ speaking=true;setState('speak','Jarvis bol raha hai');
+ const s=t.split(NAME).join(SNAME);
+ const done=()=>{speaking=false;after?after():back()};
+ if(VMODE==='gemini'&&KEY){geminiSpeak(s).then(ok=>{ok?done():phoneSpeak(s,done)})}
+ else phoneSpeak(s,done);
+}
+function back(){
+ if(mode==='cmd'){setState('listen','Sun raha hu...');clearTimeout(cmdTimer);cmdTimer=setTimeout(()=>{mode='wake';back()},9000)}
+ else setState('wait','Jarvis bolo...');
+}
+
+/* ---------- Sunna (STT) ---------- */
+function start(){
+ if(!SR){setState('idle','Ye browser voice support nahi karta. Chrome use karo.');return}
+ rec=new SR();rec.lang='hi-IN';rec.continuous=true;rec.interimResults=false;rec.maxAlternatives=3;
+ rec.onresult=e=>{
+  if(speaking)return;
+  const res=e.results[e.results.length-1];const alts=[];
+  for(let i=0;i<res.length;i++)alts.push(res[i].transcript.trim());
+  if(alts[0])handle(alts[0],alts);
+ };
+ rec.onend=()=>{if(active)setTimeout(()=>{try{rec.start()}catch(e){}},250)};
+ rec.onerror=e=>{if(e.error==='not-allowed'){active=false;setState('idle','Mic permission do')}};
+ active=true;try{rec.start()}catch(e){}
+ say('Jarvis online hai. Boliye '+NAME+', kya karna hai?',()=>{mode='wake';back()});
+}
+orb.onclick=()=>{
+ if(!active){start();return}
+ if(mode==='wake'){mode='cmd';say('Haan '+NAME+', kya karna hai?')}
+ else{active=false;try{rec.stop()}catch(e){}speechSynthesis.cancel();setState('idle','Jarvis band. Tap karke jagao')}
+};
+
+const WAKE=/jarvis|jarvish|jaarvis|jarwis|jarvi|jarwish|charvis|garvis|जार्विस|जारविस|जर्विस|जरविस|जार्वीस|जारवीस|जर्वीस|जार्विज|जारविज|जरवीस/i;
+async function handle(raw,alts){
+ if(mode==='wake'){
+  const hit=(alts||[raw]).find(a=>WAKE.test(a.toLowerCase()));
+  if(!hit)return;
+  raw=hit;
+ }
+ youEl.textContent='Aap: '+raw;
+ let t=raw.toLowerCase();
+ if(mode==='wake'){
+  t=t.replace(WAKE,'').replace(/^[\s,.]+/,'').trim();
+  if(t.length<3){mode='cmd';say('Haan '+NAME+', kya karna hai?');return}
+ }
+ mode='wake';clearTimeout(cmdTimer);
+ await run(t,raw);
+}
+
+/* ---------- Commands ---------- */
+const SITES={youtube:'https://www.youtube.com/',instagram:'https://www.instagram.com/',facebook:'https://www.facebook.com/',
+ whatsapp:'https://wa.me/',gmail:'https://mail.google.com/',maps:'https://maps.google.com/',telegram:'https://t.me/',
+ twitter:'https://x.com/',spotify:'https://open.spotify.com/',amazon:'https://www.amazon.in/',flipkart:'https://www.flipkart.com/'};
+const go=u=>setTimeout(()=>{location.href=u},1400);
+const clean=(t,words)=>words.reduce((s,w)=>s.replace(new RegExp(w,'gi'),' '),t).replace(/\s+/g,' ').trim();
+
+async function run(t,raw){
+ if(/(band karo|chup|stop|ruko|रुको|चुप)/.test(t)&&t.length<20){speechSynthesis.cancel();setState('wait','Jarvis bolo...');return}
+ if(/(kitne baje|time|samay|समय|टाइम|बजे)/.test(t)){
+  const d=new Date();return say('Abhi '+d.toLocaleTimeString('hi-IN',{hour:'numeric',minute:'2-digit'})+' ho rahe hain, '+NAME)}
+ if(/(tarikh|date|aaj kya din|तारीख|आज कौन सा दिन|din kaun)/.test(t)){
+  return say('Aaj '+new Date().toLocaleDateString('hi-IN',{weekday:'long',day:'numeric',month:'long',year:'numeric'})+' hai')}
+ let m;
+ if((m=t.match(/(\d+)\s*(minute|min|मिनट|second|sec|सेकंड|घंटे|ghante|hour)/))&&/(timer|alarm|yaad|remind|याद|टाइमर)/.test(t)){
+  const n=+m[1],u=m[2];let ms=/min|मिनट/.test(u)?n*6e4:/sec|सेकंड/.test(u)?n*1e3:n*36e5;
+  setTimeout(()=>say(NAME+', aapka timer poora ho gaya!'),ms);return say('Theek hai '+NAME+', timer laga diya')}
+ if(/(call|phone|फोन|कॉल)/.test(t)&&(m=raw.replace(/\s/g,'').match(/\+?\d{8,13}/))){
+  say('Call laga raha hu',()=>{});return go('tel:'+m[0])}
+ if(/(youtube|यूट्यूब|gaana|gana|song|गाना|चलाओ|chalao|play)/.test(t)){
+  const q=clean(t,['youtube','यूट्यूब','par','पर','pe','chalao','चलाओ','play','karo','करो','gaana','गाना','song','mein','में','search']);
+  say('Ji '+NAME+', YouTube par '+(q||'khol')+' raha hu',()=>{});
+  return go(q?'https://www.youtube.com/results?search_query='+encodeURIComponent(q):SITES.youtube)}
+ if(/(navigate|raasta|रास्ता|directions|maps|नक्शा|kahan hai|कहाँ है)/.test(t)){
+  const q=clean(t,['navigate','raasta','रास्ता','directions','maps','dikhao','दिखाओ','batao','बताओ','karo','करो','kahan hai','कहाँ है','ka','का','ko','को']);
+  say('Maps khol raha hu',()=>{});return go('https://www.google.com/maps/search/'+encodeURIComponent(q||t))}
+ if(/(whatsapp|व्हाट्सएप|वॉट्सऐप)/.test(t)&&/(msg|message|bhej|भेज|खोल|khol|open)/.test(t)){
+  const q=clean(t,['whatsapp','व्हाट्सएप','message','msg','bhejo','भेजो','karo','khol','खोल','open','par','पर']);
+  say('WhatsApp khol raha hu',()=>{});return go(q?'https://wa.me/?text='+encodeURIComponent(q):SITES.whatsapp)}
+ if(/(khol|open|kholo|खोलो|खोल)/.test(t)){
+  for(const k in SITES)if(t.includes(k)){say(k+' khol raha hu '+NAME,()=>{});return go(SITES[k])}}
+ if(/(google|search|dhundo|ढूंढो|खोजो)/.test(t)&&/(search|google|dhundo|ढूंढो|खोजो)/.test(t)){
+  const q=clean(t,['google','search','karo','करो','dhundo','ढूंढो','khojo','खोजो','par','पर']);
+  if(q.length>2){say('Search kar raha hu',()=>{});return go('https://www.google.com/search?q='+encodeURIComponent(q))}}
+ await askAI(raw);
+}
+
+/* ---------- AI (Gemini free tier) ---------- */
+async function askAI(q){
+ if(!KEY){return say(NAME+', AI jawab ke liye pehle settings mein free Gemini API key daalo.')}
+ setState('wait','Soch raha hu...');
+ history.push({role:'user',parts:[{text:q}]});history=history.slice(-10);
+ try{
+  const body=JSON.stringify({
+   systemInstruction:{parts:[{text:'Tum JARVIS ho, '+NAME+' ke personal AI assistant. Hinglish (Roman Hindi) mein bolo, '+NAME+' ko respect se bulao. Jawab chhote rakho (maximum 2-3 vakya), kyunki ye bola jayega. Koi markdown, star, bullet ya emoji mat use karo.'}]},
+   contents:history});
+  let a='',err='';
+  for(const m of [MODEL,'gemini-flash-latest','gemini-flash-lite-latest']){
+   const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+m+':generateContent?key='+KEY,{
+    method:'POST',headers:{'Content-Type':'application/json'},body});
+   const j=await r.json();
+   a=j.candidates?.[0]?.content?.parts?.map(p=>p.text).join('')||'';
+   if(a)break;
+   err=(j.error&&j.error.message)||j.promptFeedback?.blockReason||'khaali jawab aaya';
+  }
+  if(!a){
+   history.pop();
+   say('Maaf kijiye '+NAME+', Google se jawab nahi aaya. Error screen par likha hai.');
+   youEl.textContent='Error: '+err;
+   return;
+  }
+  history.push({role:'model',parts:[{text:a}]});
+  say(a.replace(/[*#_`]/g,''));
+ }catch(e){say('Maaf kijiye '+NAME+', internet ya API key mein dikkat hai.')}
+}
+speechSynthesis.onvoiceschanged=fillVoices;fillVoices();
+
+/* ---------- Bina tap ke auto-start + screen on rakhna ---------- */
+let wl=null;
+async function keepAwake(){try{if('wakeLock' in navigator)wl=await navigator.wakeLock.request('screen')}catch(e){}}
+window.addEventListener('load',()=>{keepAwake();setTimeout(start,400)});
+document.addEventListener('visibilitychange',()=>{
+ if(document.visibilityState==='visible'){
+  keepAwake();
+  if(!active)start();
+  else{try{rec.start()}catch(e){}if(mode==='wake')setState('wait','Jarvis bolo...')}
+ }
+});
+</script>
+</body>
+</html>
